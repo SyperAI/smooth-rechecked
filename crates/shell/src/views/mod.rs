@@ -7,7 +7,6 @@ pub mod quick;
 pub mod settings;
 pub mod start;
 pub mod switcher;
-pub mod update;
 pub mod welcome;
 pub mod widgets;
 
@@ -40,8 +39,8 @@ pub mod topic {
     pub const PRIVACY: u32 = 1 << 20;
     pub const PILL: u32 = 1 << 21;
     pub const VIEW: u32 = 1 << 22;
-    pub const UPDATE: u32 = 1 << 23;
-    pub const PLAYERS: u32 = 1 << 24;
+    pub const PLAYERS: u32 = 1 << 23;
+    pub const KEYBOARD: u32 = 1 << 24;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -54,7 +53,6 @@ pub fn title(st: &State, w: &What) -> String {
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
-        What::Update => tr("New version").into(),
         What::Quick(_) => tr("Quick settings").into(),
         What::Weather => tr("Weather").into(),
         What::Windows(id) => st.app_name(id),
@@ -74,7 +72,7 @@ pub fn topics(w: &What) -> u32 {
     use topic::*;
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
-        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
+        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
@@ -85,12 +83,11 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
-        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
-        What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
         What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER,
@@ -98,7 +95,7 @@ pub fn topics(w: &What) -> u32 {
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
-        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
+        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS,
     }
 }
 
@@ -130,11 +127,11 @@ pub fn change(old: &Key, new: &Key) -> Change {
     }
 }
 
-pub fn key(st: &State, w: &What) -> Key {
+pub fn key(st: &State, monitor: isize, w: &What) -> Key {
     use smooth_core::config::Island as I;
     let (shell, content) = match w {
         What::Island(I::Pill) => (
-            match st.pill() {
+            match st.pill(monitor) {
                 Pill::Media => format!("m{}", st.track.as_ref().map_or("", |t| t.title.as_str())),
                 Pill::Shot => format!("s{}", st.shot.map_or(0, |s| s.id)),
                 Pill::Toast => st.toast.as_ref().map_or(String::new(), |t| format!("t{}{}", t.note.id, t.note.title)),
@@ -147,7 +144,6 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
-        What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         w => (format!("{w:?}"), String::new()),
     };
@@ -163,7 +159,6 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
-        What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
@@ -204,7 +199,6 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),
-        What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
@@ -230,7 +224,6 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
-        What::Update => update::body(ui),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
     }
@@ -243,6 +236,7 @@ mod tests {
     fn only_the_list_changes_under_the_same_chrome() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
+        let key = |st: &State, w: &What| key(st, 0, w);
         let home = key(&st, &What::Home);
         st.tab = Tab::Todo;
         let todo = key(&st, &What::Home);

@@ -10,7 +10,7 @@ use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
 use smooth_core::{rect, Rect};
-use smooth_motion::{Motion, Spring};
+use smooth_motion::{Animated, Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -68,7 +68,18 @@ struct Body {
     area: Rect,
     total: f32,
     scroll: f32,
+    /// Where the scroller is on its way to `scroll`.
+    run: Animated,
+    /// When the wheel last turned by less than a notch.
+    fine: Option<Instant>,
     out: Out,
+}
+
+/// How a turn of the wheel moves the page. Fine steps come many times a second from touchpads and from
+/// programs that smooth the wheel. They are a movement already: a spring started anew with each of them
+/// stutters and lags behind. Only a spring that is still on its way is not cut short, or the page would jump.
+fn wheel_spring(run: &Animated, now: Instant, fine: bool, spring: Option<Spring>) -> Option<Spring> {
+    spring.filter(|_| !fine || run.left(now, 1.0) > Duration::ZERO)
 }
 
 impl Body {
@@ -89,7 +100,7 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, run: Animated::new(0.0), fine: None, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -194,6 +205,7 @@ impl Body {
             return Ok(());
         }
         self.scroll = to;
+        self.run.go(Instant::now(), to, spring);
         self.paint(cx, w, false)?;
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
         // Show for a moment where we are.
@@ -208,6 +220,7 @@ impl Body {
     /// Begin where the page before this one had got to.
     fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
         self.scroll = at.clamp(0.0, self.limit());
+        self.run.set(self.scroll);
         self.paint(cx, w, false)?;
         glide(&self.scroller, 0.0, -(self.scroll * cx.scale).round(), None)?;
         self.mark(cx.scale, None)
@@ -337,6 +350,8 @@ impl Page {
                     } else if let Some(old) = was {
                         self.drop_part(&old.clip);
                         b.scroll = old.scroll.clamp(0.0, b.limit());
+                        b.run.set(b.scroll);
+                        b.fine = old.fine;
                         glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
                     }
                     // It must be in its place before it is seen for the first time.
@@ -358,7 +373,7 @@ impl Page {
         if swap {
             // Places have new numbers: no frame may stay on the place it had.
             self.hover(cx, None)?;
-            self.focus(cx, w, None)?;
+            self.focus(cx, w, None, false)?;
         }
         Ok(())
     }
@@ -708,8 +723,8 @@ impl Page {
         Ok(())
     }
 
-    /// The frame that shows where the keyboard is.
-    pub fn focus(&mut self, cx: &Cx, w: &What, p: Option<Place>) -> Result<()> {
+    /// The frame that shows where the keyboard is. `show`: scroll there, too.
+    pub fn focus(&mut self, cx: &Cx, w: &What, p: Option<Place>, show: bool) -> Result<()> {
         if let Some(f) = &self.focus {
             f.hide(Duration::ZERO)?;
         }
@@ -736,7 +751,10 @@ impl Page {
                     b.focus = Some(f);
                 }
                 b.focus.as_ref().unwrap().go(px(r, k), q * k, None, Duration::ZERO)?;
-                b.show(cx, w, r)
+                if show {
+                    b.show(cx, w, r)?;
+                }
+                Ok(())
             }
         }
     }
@@ -749,10 +767,20 @@ impl Page {
         }
     }
     /// Returns whether there was anything to scroll. The pointer may be anywhere on the page.
-    pub fn scroll(&mut self, cx: &Cx, w: &What, by: f32) -> Result<bool> {
+    /// `fine`: by less than a notch.
+    pub fn scroll(&mut self, cx: &Cx, w: &What, by: f32, fine: bool) -> Result<bool> {
         let spring = cx.motion.follow().map(|s| Spring::new(s.omega, 1.0));
         match self.body.as_mut().filter(|b| b.limit() > 0.0) {
-            Some(b) => b.go(cx, w, b.scroll + by, spring).map(|_| true),
+            Some(b) => {
+                let now = Instant::now();
+                if fine {
+                    b.fine = Some(now);
+                }
+                // Among fine steps there may be one that happens to be as large as a notch.
+                let fine = b.fine.is_some_and(|t| now - t < Duration::from_millis(200));
+                let spring = wheel_spring(&b.run, now, fine, spring);
+                b.go(cx, w, b.scroll + by, spring).map(|_| true)
+            }
             None => Ok(false),
         }
     }
@@ -798,7 +826,7 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, cx.ctx.monitor, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
@@ -808,7 +836,7 @@ impl Surface {
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
-        let key = views::key(cx.st, what);
+        let key = views::key(cx.st, cx.ctx.monitor, what);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;
         if change == views::Change::InPlace && other && !views::flows(&self.what, what) {
@@ -890,6 +918,23 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fine_steps_of_the_wheel_need_no_spring() {
+        let (now, spring) = (Instant::now(), Some(Spring::new(22.0, 1.0)));
+        let mut run = Animated::new(0.0);
+        assert_eq!(wheel_spring(&run, now, true, spring), None);
+        assert_eq!(wheel_spring(&run, now, false, spring), spring, "a notch glides");
+        run.go(now, 92.0, spring);
+        assert_eq!(wheel_spring(&run, now + Duration::from_millis(50), true, spring), spring, "no jump out of a glide");
+        assert_eq!(wheel_spring(&run, now + Duration::from_secs(2), true, spring), None);
+        // Many small ones in a row stay direct.
+        for i in 1..50 {
+            let t = now + Duration::from_secs(2) + Duration::from_millis(8 * i);
+            let on = wheel_spring(&run, t, true, spring);
+            assert_eq!(on, None);
+            run.go(t, 92.0 + i as f32 * 5.0, on);
+        }
+    }
     #[test]
     fn strips_meet_without_sharing_a_pixel() {
         for screen in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {

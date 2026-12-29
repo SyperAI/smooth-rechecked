@@ -208,6 +208,17 @@ passes it on unchanged, so Explorer stays up to date and takes over without a ga
 not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project (Apache-2.0) were the source.
 The parser accepts any bytes without panicking.
 
+When Smooth starts it asks all programs to send their icons again. Explorer raises its taskbar when that is hidden, which happens at the same
+moment, and then gets the answers. So for the first seconds Smooth looks often whether it is still in front, and if not asks once more. A program
+whose icon is known only in part is asked again by itself, and its changes are refused until it adds the icon anew.
+
+Our window has the place that the taskbar would have on the main screen, though it is never shown: some programs put their menu next to it.
+
+Some programs do not answer at all, and those that run as administrator may not hear it. Explorer has
+their icons and tells nobody, but it answers whether it has a certain one (`Shell_NotifyIconGetRect`), and Windows remembers in
+`HKCU\Control Panel\NotifyIconSettings` which ones there have ever been. So `lost` asks for those whose programs run. How to tell such a program about
+a click is not known until it changes its icon; until then a click brings its window or starts it once more.
+
 ## Limits and faces
 
 Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
@@ -222,9 +233,9 @@ understand is the same as none.
 
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
 `wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. That there is one shows in the size and
-the time of that file and its write-ahead log: asking Windows for the list takes several calls into another process for every notification in it, which with
-50 of them was all the work an idle Smooth did (`core/looks.rs`). If reading ever stops working, the icon of the app
-is shown instead.
+the time of that file and its write-ahead log (`core/looks.rs`). The list of what there is comes from there too: asking Windows for it
+(`GetNotificationsAsync`) made its service write about 500 MB for 54 notifications, to that same file, so every look led to the next one. If reading ever
+stops working, Windows is asked after all, once a minute, and the icon of the app is shown instead of the picture.
 
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
@@ -241,26 +252,8 @@ process means nothing. An app counts as gone when its entry is, and only then do
 
 ## Updating
 
-`shell/update.rs` does it, `core/release.rs` reads what GitHub says. Smooth looks for a new version 40 seconds after it starts and every six hours, and tells about each
-version once. It never installs anything by itself.
-
-A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth.exe` in this repository with a
-SHA-256 sum. The sum is the one GitHub works out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not
-against somebody who can publish releases here; that would take a signature.
-
-A running program cannot be overwritten, but it can be renamed. So:
-
-1. The download goes next to the program as `smooth.new.exe`, and has to answer `--version` with `Smooth x.y.z`, the version it was announced as.
-   A file for another processor, or one that a virus scanner took away, fails here, while nothing has changed yet.
-2. The program is renamed to `smooth.old.exe`, the new one to `smooth.exe`.
-3. `smooth.old.exe --handover` waits for the running copy to end, starts the new one and watches it for 20 seconds. If it ends badly or has no
-   windows by then, the names are changed back, the old version starts, and says what happened.
-4. The new copy deletes `smooth.old.exe` once that is over.
-
-So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
-
-GitHub answers “not found” for a repository that is not public. In that case Smooth asks `gh`, GitHub's own command line tool, if it is installed;
-it signs in by itself, and Smooth never sees a token.
+Smooth does not do it: it neither asks for new versions nor downloads or replaces its own file. `--install` from another version takes the place of the
+installed copy.
 
 ## Files
 
@@ -272,8 +265,6 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |
-| `timer.json` | there only during an update: the timer that was running |
-| `update.json` | which version ran last, and which one you have been told about |
 | `claude.json` | the last plan limits Claude Code reported |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
@@ -283,7 +274,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
@@ -293,5 +284,5 @@ Every file is written next to the old one and then swapped in, so a power cut le
 ## Left out on purpose
 
 - An assistant to chat with: not before 1.0. It needs keys, a renderer for answers, and a good reason to be in a shell.
-- Updates that install themselves: a shell should not restart in the middle of something.
+- Looking for updates and installing them: which version runs is for the user to decide.
 - Replacing Win+Tab and virtual desktops: Windows has no public interface for them.

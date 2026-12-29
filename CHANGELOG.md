@@ -1,7 +1,20 @@
 # Changes
 
-What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
-those who use Smooth: what they will notice, in plain words.
+What is under a version here becomes the text of its release. So it is written for those who use Smooth: what they will notice,
+in plain words.
+
+## Unreleased
+
+- Smooth no longer looks for new versions and no longer updates itself. To change to another version, run its `smooth.exe --install`.
+- Reading notifications no longer makes Windows write to the disk all the time.
+- Quick settings show the icons of programs that were running before Smooth and did not send theirs again, such as Steam.
+- The menus of tray icons open again when Smooth was started after the programs, and the one of Logitech G HUB no longer opens in the corner of
+  the screen.
+- With several screens you choose where notifications appear: on the main one, on the one with the window of the app, or everywhere. See
+  Settings → Notifications.
+- The language your keyboard types is shown next to the clock when you have more than one keyboard layout.
+- Lists follow touchpads, and programs that smooth the wheel, without jerks.
+- The page no longer jumps back to what the keyboard has chosen after you scroll away from it.
 
 ## 0.6.0
 

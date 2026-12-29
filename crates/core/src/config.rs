@@ -42,6 +42,11 @@ choice!(
     Agents { Off, Needed, All }
 );
 choice!(
+    /// Which pills tell about a notification, when there is a bar on every screen: all of them, that of the main screen,
+    /// or that of the screen with the window of the sender.
+    AlertsOn { Everywhere, Main, App }
+);
+choice!(
     /// Where an AI account is shown.
     Seat { Bar, Panel, Hidden }
 );
@@ -160,8 +165,6 @@ pub struct General {
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
-    /// Ask GitHub for new versions.
-    pub updates: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -261,6 +264,8 @@ pub struct SearchCfg {
 pub struct Alerts {
     pub do_not_disturb: bool,
     pub in_pill: bool,
+    /// Only with a bar on every screen.
+    pub on: AlertsOn,
     pub codes: bool,
     pub seconds: u32,
     pub agents: Agents,
@@ -316,7 +321,6 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
         }
     }
 }
@@ -376,7 +380,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, on: AlertsOn::Everywhere, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {

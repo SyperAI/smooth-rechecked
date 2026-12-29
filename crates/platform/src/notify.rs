@@ -59,18 +59,17 @@ fn stamp() -> Option<(Stamp, Option<Stamp>)> {
 
 /// Read them from the list that Windows itself keeps. The official way to the words of a notification brings
 /// some builds of Windows 11 down, along with whoever asked, as soon as there are three of them. It also leaves
-/// out the pictures. `None` when the list cannot be read or looks different than expected. `known` are those
-/// from the last time.
-fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
-    const ONE: &CStr = c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
-    let db = Db::open(&database()?)?;
+/// out the pictures, and makes Windows write hundreds of megabytes to the disk each time. `None` when the list
+/// cannot be read or looks different than expected. `known` are those from the last time.
+fn read(known: &[Note]) -> Option<Vec<Note>> {
+    const ALL: &CStr = c"SELECT n.Id, n.Payload, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Type = 'toast'";
     let mut out = vec![];
-    for id in ids {
-        let Some([xml, sender, at]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 3]>::try_from(r).ok()) else { continue };
+    for row in Db::open(&database()?)?.rows(ALL, 0)? {
+        let [id, xml, sender, at] = <[String; 4]>::try_from(row).ok()?;
         let mut lines = lines(&xml);
         let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
         out.push(Note {
-            id: *id,
+            id: id.parse().ok()?,
             app: known.iter().find(|n| n.aumid == sender).map_or_else(|| crate::apps::sender_name(&sender), |n| n.app.clone()),
             aumid: sender,
             title,
@@ -129,27 +128,26 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             post(Event::Denied);
         }
         let mut last: Vec<Note> = vec![];
-        // What there was at the last look, words or not.
-        let (mut looked, mut late): (Vec<u32>, u32) = (vec![], 0);
+        // How often in a row the list could not be read.
+        let mut failed = 0;
         let mut seen: Option<HashSet<u32>> = None;
         // The ones the user removed or cleared, kept out until Windows stops listing them.
         let mut gone: HashSet<u32> = HashSet::new();
         // Still to be done, if the look right after it fails.
-        let (mut cleared, mut forced) = (false, false);
-        let mut looks = Looks::default();
+        let mut cleared = false;
+        let (mut looks, mut mark) = (Looks::default(), None);
         loop {
-            // The change event only works for packaged apps, so look every now and then. Every notification
-            // there is costs several calls into another process, so ask first whether anything was written.
+            // The change event only works for packaged apps, so look every now and then, but ask first whether
+            // anything was written.
             match rx.recv_timeout(Duration::from_millis(1500)) {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
                     gone.insert(id);
-                    forced = true;
                     looks.again();
                 }
                 Ok(Cmd::Clear) => {
                     let _ = l.ClearNotifications();
-                    (cleared, forced) = (true, true);
+                    cleared = true;
                     looks.again();
                 }
                 Ok(Cmd::Look) => looks.again(),
@@ -157,41 +155,35 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 Err(_) => break,
             }
             // Before the look: what is written during it counts for the next one.
-            if !looks.due(stamp()) {
+            // The official way writes to that very file, so there the mark would never rest: once a minute has to do.
+            if failed < 5 {
+                mark = stamp();
+            }
+            if !looks.due(Some(mark)) {
                 continue;
             }
             if !allowed(l.GetAccessStatus()) {
                 looks.again();
                 continue;
             }
-            let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) else {
-                looks.again();
-                continue;
-            };
-            let ids: Vec<u32> = (&list).into_iter().filter_map(|n| n.Id().ok()).collect();
-            still_gone(&mut gone, &ids, cleared);
-            cleared = false;
-            if !forced && seen.is_some() && ids.len() == looked.len() && ids.iter().all(|i| looked.contains(i)) {
-                continue;
-            }
-            let mut now = match read(&ids, &last) {
-                Some(v) => v,
-                None if late < 5 => {
-                    late += 1;
+            let mut now: Vec<Note> = match read(&last) {
+                Some(v) => {
+                    failed = 0;
+                    v
+                }
+                None if failed < 5 => {
+                    failed += 1;
                     looks.again();
                     continue;
                 }
-                None => list.into_iter().filter_map(|n| ask(&n).ok()).collect(),
+                None => match l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) {
+                    Ok(list) => list.into_iter().filter_map(|n| ask(&n).ok()).collect(),
+                    Err(_) => continue,
+                },
             };
-            // One that is not written down yet is there the next time. If it never is, that is that.
-            late = if now.len() < ids.len() && late < 5 { late + 1 } else { 0 };
-            looked = if late == 0 {
-                ids
-            } else {
-                looks.again();
-                vec![]
-            };
-            forced = false;
+            let ids: Vec<u32> = now.iter().map(|n| n.id).collect();
+            still_gone(&mut gone, &ids, cleared);
+            cleared = false;
             now.retain(|n| !n.title.is_empty() || !n.body.is_empty());
             // Leave out the ones the user got rid of, so a closed panel stays cleared.
             now.retain(|n| !gone.contains(&n.id));

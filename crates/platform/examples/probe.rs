@@ -22,6 +22,7 @@ fn main() {
                 }
                 println!("local-utc {} idle {} name set: {}", util::local_now() - util::now(), util::idle_seconds(), !util::user_name().is_empty());
             }
+            "typing" => println!("{} keyboards, {:?}", util::keyboards(), util::typing_language().map(util::language_label)),
             "wins" => {
                 let l = wins::Lister::default();
                 for w in l.list() {
@@ -120,12 +121,21 @@ fn main() {
                 tray::start(std::sync::Arc::new(move |e| {
                     let _ = tx.send(e);
                 }));
-                wait(3000);
+                // Long enough to look for those that did not answer, too.
+                wait(9000);
                 tray::stop();
                 let last = rx.try_iter().filter_map(|e| if let tray::Event::Icons(v) = e { Some(v) } else { None }).last().unwrap_or_default();
                 for i in last {
                     let exe = util::process_path(tray::owner_pid(&i)).unwrap_or_default();
-                    println!("{} uid={} hidden={} of windows={} picture={}", exe.rsplit('\\').next().unwrap_or(""), i.uid, i.hidden, i.of_windows(), i.image.is_some());
+                    println!(
+                        "{} uid={} hidden={} of windows={} answers={} picture={:?}",
+                        exe.rsplit('\\').next().unwrap_or(""),
+                        i.uid,
+                        i.hidden,
+                        i.of_windows(),
+                        i.answers(),
+                        i.image.as_ref().map(|p| (p.w, p.h))
+                    );
                 }
             }
             "wall" => {

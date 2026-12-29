@@ -163,9 +163,37 @@ fn language_name(id: u16) -> String {
 }
 /// The languages of the keyboards the user can switch between.
 pub fn typed_languages() -> Vec<String> {
-    let mut all = [windows::Win32::UI::Input::KeyboardAndMouse::HKL::default(); 32];
-    let n = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(Some(&mut all)) };
+    let mut all = [HKL::default(); 32];
+    let n = unsafe { GetKeyboardLayoutList(Some(&mut all)) };
     all.iter().take(n.max(0) as usize).map(|k| language_name(k.0 as usize as u16)).collect()
+}
+/// How many keyboards the user can switch between.
+pub fn keyboards() -> usize {
+    unsafe { GetKeyboardLayoutList(None) }.max(0) as usize
+}
+/// The language that keys type in the window in front. Nothing when there is none, as for a moment between two.
+pub fn typing_language() -> Option<u16> {
+    unsafe {
+        // Store apps live inside a window of someone else, so ask for the one that has the keyboard.
+        let mut i = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let focus = GetGUIThreadInfo(0, &mut i).is_ok().then_some(i.hwndFocus).filter(|h| !h.is_invalid());
+        let front = focus.unwrap_or_else(|| GetForegroundWindow());
+        // A console window says it belongs to the program in it, but its keys go to another thread: the one of this window.
+        let ime = windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd(front);
+        let thread = [ime, front].into_iter().filter(|h| !h.is_invalid()).map(|h| GetWindowThreadProcessId(h, None)).find(|t| *t != 0)?;
+        Some(GetKeyboardLayout(thread).0 as usize as u16).filter(|l| *l != 0)
+    }
+}
+/// A language in three letters, such as `ENG`, and its name in the language of Windows.
+pub fn language_label(id: u16) -> (String, String) {
+    use windows::Win32::Globalization::*;
+    let name = HSTRING::from(language_name(id));
+    let ask = |what: u32| {
+        let mut b = [0u16; 128];
+        unsafe { GetLocaleInfoEx(&name, what, Some(&mut b)) };
+        text(&b)
+    };
+    (ask(LOCALE_SISO639LANGNAME2).to_uppercase(), ask(LOCALE_SLOCALIZEDLANGUAGENAME))
 }
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -296,13 +324,6 @@ pub fn process_path(pid: u32) -> Option<String> {
         Some(String::from_utf16_lossy(&b[..n as usize]))
     }
 }
-/// SHA-256 in small hexadecimal letters; empty if Windows cannot say.
-pub fn sha256(b: &[u8]) -> String {
-    use windows::Win32::Security::Cryptography::*;
-    let mut sum = [0u8; 32];
-    let ok = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, b, &mut sum) }.is_ok();
-    sum.iter().filter(|_| ok).map(|b| format!("{b:02x}")).collect()
-}
 pub fn file_stem(path: &str) -> String {
     std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
@@ -392,9 +413,5 @@ mod tests {
     fn knows_the_language_of_windows() {
         let name = super::ui_language();
         assert!(name.len() >= 2 && name.is_ascii(), "{name}");
-    }
-    #[test]
-    fn sums() {
-        assert_eq!(super::sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 }

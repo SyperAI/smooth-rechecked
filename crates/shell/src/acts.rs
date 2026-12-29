@@ -398,14 +398,6 @@ impl App {
                 self.st.claude_ready = crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
-            Act::LookForUpdate => self.look_for_update(),
-            Act::Update => {
-                if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
-                    self.st.update.stage = Stage::Fetching(0.0);
-                    self.dirty |= topic::UPDATE;
-                    crate::update::fetch(&self.link, r, self.run.trial);
-                }
-            }
             Act::ColorPicker => {
                 self.close(false);
                 crate::pick::colour(&self.link);
@@ -493,8 +485,28 @@ impl App {
         }
         self.dirty |= topic::NOTES;
     }
+    /// Our own menu for an icon: to pin it, or to end its program.
+    pub fn about_tray(icon: &tray::Icon) -> Act {
+        let pid = tray::owner_pid(icon);
+        let end = (pid != 0 && !wins::is_shell(pid)).then_some(pid);
+        Act::Open(What::Menu(Menu::Tray(end, icon.pin_key.clone())))
+    }
     fn tray_icon(&mut self, i: usize, at: At, c: tray::Click) {
         // Keyboard users can have their pointer on an entirely different monitor.
+        if let Some(t) = self.st.tray.get(i).filter(|t| !t.answers()) {
+            // It would never hear of the click, so do what comes closest: bring its window, or start it once more,
+            // which shows the window of a program that runs already.
+            let pid = tray::owner_pid(t);
+            let window = self.st.wins.iter().find(|w| w.pid == pid).map(|w| Act::Window(w.hwnd));
+            let exe = util::process_path(pid).unwrap_or_default();
+            let app = || self.st.apps.iter().find(|a| !exe.is_empty() && a.target.eq_ignore_ascii_case(&exe)).map(|a| Act::Launch(a.id.clone()));
+            let act = match c {
+                tray::Click::Double => return,
+                tray::Click::Left => window.or_else(app).unwrap_or_else(|| Self::about_tray(t)),
+                _ => Self::about_tray(t),
+            };
+            return self.act(act, at);
+        }
         if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
             let point = |x: f32, y: f32| (screen.m.x + (x * screen.scale).round() as i32, screen.m.y + (y * screen.scale).round() as i32);
             let (x, y) = point(at.x, at.y);
