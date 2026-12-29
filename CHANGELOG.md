@@ -3,7 +3,9 @@
 What is under a version here becomes the text of its release. So it is written for those who use Smooth: what they will notice,
 in plain words.
 
-## Unreleased
+## 0.6.0-noupdates.1
+
+A changed version of [Smooth](https://github.com/fursonek/smooth) 0.6.0, not made by its authors. What is different from it:
 
 - Smooth no longer looks for new versions and no longer updates itself. To change to another version, run its `smooth.exe --install`.
 - Reading notifications no longer makes Windows write to the disk all the time.
