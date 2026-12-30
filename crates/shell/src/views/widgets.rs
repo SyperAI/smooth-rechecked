@@ -81,7 +81,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Windows(id) => return app_windows(ui, id),
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
-                preview(ui, w, ui.p.area(), false, None);
+                preview(ui, w, ui.p.area(), false);
             }
             return;
         }
@@ -713,11 +713,11 @@ fn app_windows(ui: &mut Ui, id: &str) {
             ui.chosen(r, 15.0, 0.18);
         }
         ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
-        preview(ui, w, r, true, player);
+        preview(ui, w, r, true);
     }
 }
 /// The name of a window and what it looks like now. `closes`: with a button for that.
-fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>) {
+fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool) {
     let mut h = rect(r.x + 10.0, r.y + 4.0, r.w - 14.0, 28.0);
     let x = h.cut_right(26.0);
     if closes {
@@ -729,20 +729,9 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
         return;
     }
     ui.plate(shot, 9.0, ui.c.card);
-    if w.minimized {
-        if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
-            if shot.h > 24.0 && p.app.eq_ignore_ascii_case(&t.app) {
-                let side = (shot.h - 16.0).min(104.0);
-                let tint = music_color(ui.st);
-                ui.wash(shot, 9.0, tint, 0.08);
-                ui.p.image(&cover.1, shot.center(side, side), 10.0, 1.0);
-                return;
-            }
-        }
+    if let Some(id) = ui.st.owner.get(&w.hwnd).filter(|_| w.minimized) {
         // The window manager keeps the last picture of it, which covers this. One that was never open has none.
-        if let Some(id) = ui.st.owner.get(&w.hwnd) {
-            ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
-        }
+        ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
     }
     ui.out.thumbs.push((w.hwnd, shot));
 }
@@ -932,7 +921,7 @@ mod tests {
     }
 
     #[test]
-    fn minimized_windows_have_a_picture_too_unless_they_play() {
+    fn minimized_windows_have_a_picture_too_even_if_they_play() {
         use windows::Win32::System::WinRT::*;
         // The compositor wants one on its thread.
         let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
@@ -958,7 +947,7 @@ mod tests {
         st.wins.iter_mut().for_each(|w| w.minimized = true);
         assert!(!open.is_empty());
         assert_eq!(shown(&st), open);
-        // The cover of what plays says more than the window did.
+        // Playing changes nothing: it is the window that is asked for.
         let app = st.wins[0].aumid.clone();
         st.players[1].app = app.clone();
         st.cover = Some((std::sync::Arc::new(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }), smooth_compose::Bitmap::new(1, 1, vec![255; 4]), None));
@@ -977,6 +966,6 @@ mod tests {
             sources: 1,
             source: None,
         });
-        assert!(shown(&st).is_empty());
+        assert_eq!(shown(&st), open);
     }
 }
