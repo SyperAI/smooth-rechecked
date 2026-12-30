@@ -229,6 +229,20 @@ static QUIET: Mutex<Vec<String>> = Mutex::new(vec![]);
 pub fn quiet(players: &[String]) {
     *QUIET.lock().unwrap() = players.to_vec();
 }
+/// The app that started playing last, quiet ones aside. Windows' own "current" session stays on a paused browser video while
+/// something else plays, so it only decides before anything did.
+fn heard(last: Option<String>, before: &[Player], now: &[Player], quiet: &[String]) -> Option<String> {
+    let was = |app: &str| before.iter().any(|p| p.app == app && p.playing);
+    let plays = || now.iter().filter(|p| p.playing && !quiet.contains(&p.app));
+    if let Some(p) = plays().find(|p| !was(&p.app)) {
+        return Some(p.app.clone());
+    }
+    match last {
+        // It still plays, or it did not just stop.
+        Some(l) if now.iter().any(|p| p.app == l && (p.playing || !was(&l))) => Some(l),
+        l => plays().next().map(|p| p.app.clone()).or(l),
+    }
+}
 /// Whose music to follow. Windows says who is `current`; if that is a quiet one, whoever plays comes first, or the one `before`.
 fn follow<'a>(current: &'a str, before: &'a str, players: &'a [Player], quiet: &[String]) -> &'a str {
     let loud = |p: &&Player| !quiet.contains(&p.app);
@@ -332,6 +346,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         let (mut news, mut wish) = (News { sessions: true, ..Default::default() }, None);
         let mut transports = Vec::new();
         let mut players = Vec::new();
+        let mut latest: Option<String> = None;
         let mut sequence = 0;
         let mut all: Vec<Session> = vec![];
         loop {
@@ -356,9 +371,11 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     let _ = p.press(button);
                 }
             }
+            let quiet = QUIET.lock().unwrap().clone();
             if news.sessions || news.players {
                 let next: Vec<_> = transports.iter().filter_map(|p| p.state().ok()).collect();
                 if players != next {
+                    latest = heard(latest, &players, &next, &quiet);
                     players = next;
                     post_players(players.clone());
                 }
@@ -369,16 +386,16 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             };
             let turn = other.is_some();
             picked = other.or(picked);
-            let quiet = QUIET.lock().unwrap().clone();
-            if news.sessions || turn || watch.is_none() || news.players && !quiet.is_empty() {
+            if news.sessions || turn || watch.is_none() || news.players {
                 let of = |app: &str| all.iter().find(|s| name(s) == app).cloned();
                 let before = watch.as_ref().map(|w| name(&w.session)).unwrap_or_default();
                 let chosen = picked.as_ref().and_then(|(s, app)| Some(all[place(&all, s, app, name)?].clone())).or_else(|| {
-                    let current = m.GetCurrentSession().ok()?;
-                    let id = name(&current);
-                    let app = follow(&id, &before, &players, &quiet);
+                    let current = m.GetCurrentSession().ok();
+                    let id = current.as_ref().map(name).unwrap_or_default();
+                    let known = latest.as_deref().filter(|a| !quiet.iter().any(|q| q == a) && players.iter().any(|p| p.app == *a));
+                    let app = known.unwrap_or_else(|| follow(&id, &before, &players, &quiet));
                     if app == id {
-                        Some(current)
+                        current
                     } else {
                         of(app)
                     }
@@ -447,6 +464,25 @@ mod tests {
         let paused = [player("video", true), player("songs", false), player("radio", false)];
         assert_eq!(follow("video", "songs", &paused, &quiet), "songs");
         assert_eq!(follow("video", "", &paused, &quiet), "video");
+    }
+    #[test]
+    fn follows_what_played_last() {
+        let state =
+            |video: bool, music: bool| [("video", video), ("music", music)].map(|(app, playing)| Player { key: 0, app: app.into(), playing, can_play_pause: true, can_prev: false, can_next: false });
+        let step = |l: Option<&str>, a: (bool, bool), b: (bool, bool), q: &[String]| heard(l.map(String::from), &state(a.0, a.1), &state(b.0, b.1), q);
+        let (video, music) = (Some("video".to_string()), Some("music".to_string()));
+        // Nothing was heard yet: Windows decides.
+        assert_eq!(step(None, (false, false), (false, false), &[]), None);
+        assert_eq!(step(Some("video"), (false, false), (false, true), &[]), music);
+        // Paused, it is still the last one heard.
+        assert_eq!(step(Some("music"), (false, true), (false, false), &[]), music);
+        // The newer one wins, and when it stops the one still playing comes back.
+        assert_eq!(step(Some("music"), (false, true), (true, true), &[]), video);
+        assert_eq!(step(Some("video"), (true, true), (false, true), &[]), music);
+        // A closed app gives way to the one that plays.
+        assert_eq!(step(Some("gone"), (false, true), (false, true), &[]), music);
+        // A quiet player that starts takes nothing over.
+        assert_eq!(step(Some("music"), (false, false), (true, false), &["video".to_string()]), music);
     }
     #[test]
     fn a_player_is_found_by_its_name_only_if_that_is_its_own() {
