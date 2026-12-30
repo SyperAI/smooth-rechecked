@@ -3,6 +3,24 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.1-fork.1
+
+A changed version of [Smooth](https://github.com/fursonek/smooth) 0.7.1, not made by its authors. Smooth 0.6.0-noupdates cannot
+update itself, so this one is installed by hand: run its `smooth.exe --install`.
+
+### Better
+
+- Everything new in Smooth 0.7.0 and 0.7.1.
+- New versions are looked for again, in the releases of this fork and not in the original ones.
+- With several screens, choose again where notifications appear: the choice of 0.6.0-noupdates is replaced by the one of 0.7.
+
+### Fixed
+
+- The previews of an app's windows show what the window of the player looks like when it is minimized, not the cover of the song.
+- The player in the bar follows what started playing last, unless you have picked one by hand.
+- The page no longer jumps back to what the keyboard has chosen after you scroll away from it.
+- The list of copied things follows the wheel without painting itself anew for every row that passes under the pointer.
+
 ## 0.7.1
 
 ### Fixed
@@ -410,6 +428,29 @@ is off until you switch it on, so Smooth looks as before, and the settings have 
 - Labels of the tiles in the quick settings lost their end in some languages, although there was room.
 - In several languages long descriptions in the settings were cut.
 - "This evening" is understood in every language: "Film heute Abend um 8:30" is no longer in the morning.
+
+## 0.6.0-noupdates.2
+
+### Fixed
+
+- The previews of an app's windows show what minimized windows look like, not the app's icon or the cover of a song.
+- The player in the bar follows what started playing last. Before, a paused video in a browser could stay there while something else
+  played.
+
+## 0.6.0-noupdates.1
+
+A changed version of [Smooth](https://github.com/fursonek/smooth) 0.6.0, not made by its authors. What is different from it:
+
+- Smooth no longer looks for new versions and no longer updates itself. To change to another version, run its `smooth.exe --install`.
+- Reading notifications no longer makes Windows write to the disk all the time.
+- Quick settings show the icons of programs that were running before Smooth and did not send theirs again, such as Steam.
+- The menus of tray icons open again when Smooth was started after the programs, and the one of Logitech G HUB no longer opens in the corner of
+  the screen.
+- With several screens you choose where notifications appear: on the main one, on the one with the window of the app, or everywhere. See
+  Settings → Notifications.
+- The language your keyboard types is shown next to the clock when you have more than one keyboard layout.
+- Lists follow touchpads, and programs that smooth the wheel, without jerks.
+- The page no longer jumps back to what the keyboard has chosen after you scroll away from it.
 
 ## 0.6.0
 
