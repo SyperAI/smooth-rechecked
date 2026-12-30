@@ -3,6 +3,15 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.1-rechecked.2
+
+Everything of 0.7.1-rechecked.1, which still looked for new versions at the old address of this fork and so never found any.
+Install this one by hand: run its `smooth.exe --install`.
+
+### Fixed
+
+- New versions are found again.
+
 ## 0.7.1-rechecked.1
 
 A changed version of [Smooth](https://github.com/fursonek/smooth) 0.7.1, not made by its authors. Smooth 0.6.0-noupdates cannot
