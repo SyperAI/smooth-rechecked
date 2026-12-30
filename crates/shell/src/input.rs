@@ -1180,7 +1180,8 @@ impl App {
             self.drag_pin(n, x, y);
         } else {
             self.point(n, Some((x, y)));
-            self.point_clip();
+            // Choosing paints the whole list again, so not for every row that passes under the pointer.
+            self.later(Tick::Rest, 120);
         }
     }
     /// The wheel over an app of the bar.
@@ -1668,13 +1669,15 @@ impl App {
         }
         if let Some((w, slot, _)) = self.focus.filter(|o| f.is_none_or(|n| (n.0, n.1) != (o.0, o.1))) {
             if let Some(n) = self.index(w) {
-                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.focus(cx, &s.what.clone(), None));
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.focus(cx, &s.what.clone(), None, false));
             }
         }
+        // After a repaint it is still where it was, but the wheel may have moved the page away from it.
+        let show = std::mem::replace(&mut self.focus_shown, f) != f;
         self.focus = f;
         if let Some((w, slot, p)) = f {
             if let Some(n) = self.index(w) {
-                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.focus(cx, &s.what.clone(), Some(p)));
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.focus(cx, &s.what.clone(), Some(p), show));
                 self.focus_name = self.screens[n].spot(slot, p).map(|s| s.0.label.clone()).unwrap_or_default();
             }
         }

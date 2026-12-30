@@ -610,7 +610,7 @@ impl Page {
         if swap {
             // Places have new numbers: no frame may stay on the place it had.
             self.hover(cx, None)?;
-            self.focus(cx, w, None)?;
+            self.focus(cx, w, None, false)?;
         }
         Ok(())
     }
@@ -1040,7 +1040,8 @@ impl Page {
     }
 
     /// The frame that shows where the keyboard is.
-    pub fn focus(&mut self, cx: &Cx, w: &What, p: Option<Place>) -> Result<()> {
+    /// `show`: scroll there, too.
+    pub fn focus(&mut self, cx: &Cx, w: &What, p: Option<Place>, show: bool) -> Result<()> {
         if let Some(f) = &self.focus {
             f.hide(Duration::ZERO)?;
         }
@@ -1067,7 +1068,10 @@ impl Page {
                     b.focus = Some(f);
                 }
                 b.focus.as_ref().unwrap().go(px(r, k), q * k, None, Duration::ZERO)?;
-                b.show(cx, w, r)
+                if show {
+                    b.show(cx, w, r)?;
+                }
+                Ok(())
             }
         }
     }

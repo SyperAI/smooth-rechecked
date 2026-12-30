@@ -285,6 +285,8 @@ impl App {
                 return true;
             }
         };
+        // The keyboard has the last word, not the wheel before it.
+        self.cancel(Tick::Rest);
         self.st.selected = to;
         self.reveal = true;
         self.dirty |= topic::VIEW;

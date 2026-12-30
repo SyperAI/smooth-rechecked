@@ -75,6 +75,8 @@ pub enum Tick {
     /// The pointer has rested on the preview of a window.
     Peek,
     Tip,
+    /// The wheel has come to rest over the clipboard.
+    Rest,
     /// The pointer has rested on the music in the pill.
     Keys,
     /// The next line of the song.
@@ -324,6 +326,8 @@ pub struct App {
     pub grab: crate::input::Grab,
     pub focus_tray: bool,
     pub focus: Option<(isize, Slot, Place)>,
+    /// The last place that was scrolled to for it.
+    pub focus_shown: Option<(isize, Slot, Place)>,
     /// What the place with the focus is called.
     pub focus_name: String,
     /// The last key pressed what has the focus, so the letter it makes is not for the field.
@@ -518,6 +522,7 @@ impl App {
             grab: crate::input::Grab::None,
             focus_tray: false,
             focus: None,
+            focus_shown: None,
             focus_name: String::new(),
             soft: false,
             before: 0,
@@ -1014,6 +1019,7 @@ impl App {
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::Rest => self.point_clip(),
             Tick::Peek => self.peek_now(),
             Tick::Line => self.dirty |= topic::MEDIA,
             Tick::Lyrics => self.ask_lyrics(),
