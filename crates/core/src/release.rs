@@ -11,13 +11,13 @@ const FILE: &str = if cfg!(target_arch = "aarch64") { "smooth-arm64.exe" } else 
 pub const LARGEST: u64 = 64 << 20;
 
 /// What the fork puts between the version it is built from and the number of its own build.
-const FORK: &str = "-fork.";
+const FORK: &str = "-rechecked.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version(pub u32, pub u32, pub u32, pub u32);
 impl Version {
     /// `0.2.0`, also with a `v` in front. A beta has more after that and is not for everybody, so it is none.
-    /// `x.y.z`, or with the number of the fork's own build on top: `x.y.z-fork.n`.
+    /// `x.y.z`, or with the number of the fork's own build on top: `x.y.z-rechecked.n`.
     pub fn parse(s: &str) -> Option<Version> {
         let number = |p: &str| p.parse::<u32>().ok().filter(|_| p.bytes().all(|b| b.is_ascii_digit()));
         let s = s.trim().trim_start_matches('v');
@@ -189,10 +189,10 @@ mod tests {
             assert_eq!(v(bad), None, "{bad}");
         }
         assert_eq!(Version::own().to_string(), env!("CARGO_PKG_VERSION"));
-        assert_eq!(v("v0.7.1-fork.2"), Some(Version(0, 7, 1, 2)));
-        assert_eq!(Version(0, 7, 1, 2).to_string(), "0.7.1-fork.2");
-        assert!(v("0.7.1-fork.2") > v("0.7.1-fork.1") && v("0.7.2-fork.1") > v("0.7.1-fork.9"));
-        for bad in ["0.7.1-fork.", "0.7.1-fork.0", "0.7.1-fork.+1", "0.7-fork.1"] {
+        assert_eq!(v("v0.7.1-rechecked.2"), Some(Version(0, 7, 1, 2)));
+        assert_eq!(Version(0, 7, 1, 2).to_string(), "0.7.1-rechecked.2");
+        assert!(v("0.7.1-rechecked.2") > v("0.7.1-rechecked.1") && v("0.7.2-rechecked.1") > v("0.7.1-rechecked.9"));
+        for bad in ["0.7.1-rechecked.", "0.7.1-rechecked.0", "0.7.1-rechecked.+1", "0.7-rechecked.1"] {
             assert_eq!(v(bad), None, "{bad}");
         }
     }
