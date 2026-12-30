@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release. So it is written for those who use Smooth: what they will notice,
 in plain words.
 
+## 0.6.0-noupdates.2
+
+### Fixed
+
+- The previews of an app's windows show what minimized windows look like, not the app's icon or the cover of a song.
+- The player in the bar follows what started playing last. Before, a paused video in a browser could stay there while something else
+  played.
+
 ## 0.6.0-noupdates.1
 
 A changed version of [Smooth](https://github.com/fursonek/smooth) 0.6.0, not made by its authors. What is different from it:
