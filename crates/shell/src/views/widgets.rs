@@ -60,7 +60,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Windows(id) => return app_windows(ui, id),
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
-                preview(ui, w, ui.p.area(), false, None);
+                preview(ui, w, ui.p.area(), false);
             }
             return;
         }
@@ -483,11 +483,11 @@ fn app_windows(ui: &mut Ui, id: &str) {
             ui.p.fill(r, 15.0, c.accent.alpha(0.18));
         }
         ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
-        preview(ui, w, r, true, player);
+        preview(ui, w, r, true);
     }
 }
 /// The name of a window and what it looks like now. `closes`: with a button for that.
-fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>) {
+fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool) {
     let mut h = rect(r.x + 10.0, r.y + 4.0, r.w - 14.0, 28.0);
     let x = h.cut_right(26.0);
     if closes {
@@ -499,20 +499,11 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
         return;
     }
     ui.p.fill(shot, 9.0, ui.c.card);
-    if !w.minimized {
-        ui.out.thumbs.push((w.hwnd, shot));
-    } else if let Some(id) = ui.st.owner.get(&w.hwnd) {
-        if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
-            if shot.h > 24.0 && p.app.eq_ignore_ascii_case(&t.app) {
-                let side = (shot.h - 16.0).min(104.0);
-                let tint = music_color(ui.st);
-                ui.p.fill_gradient(shot, 9.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.08))], true);
-                ui.p.image(&cover.1, shot.center(side, side), 10.0, 1.0);
-                return;
-            }
-        }
+    if let Some(id) = ui.st.owner.get(&w.hwnd).filter(|_| w.minimized) {
+        // The window manager keeps the last picture of it, which covers this. One that was never open has none.
         ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
     }
+    ui.out.thumbs.push((w.hwnd, shot));
 }
 
 pub fn body(ui: &mut Ui, w: &What) {
@@ -554,6 +545,28 @@ mod tests {
             st.players.push(Player { key, app: app.into(), playing: key == 1, can_play_pause: true, can_prev: false, can_next: false });
         }
         st
+    }
+
+    #[test]
+    fn minimized_windows_of_an_app_have_a_picture_too() {
+        use windows::Win32::System::WinRT::*;
+        // The compositor wants one on its thread.
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+        let mut st = example();
+        st.owner.insert(2, "Player".into());
+        st.wins.push(Win { hwnd: 2, minimized: true, ..st.wins[0].clone() });
+        let mut shown = vec![];
+        let gfx = smooth_compose::Gfx::new().unwrap();
+        gfx.offscreen(500, 200, 1.0, |p| {
+            p.inner(rect(0.0, 0.0, 500.0, 200.0), |p| {
+                let mut ui = Ui::new(p, &st, Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 });
+                app_windows(&mut ui, "Player");
+                shown = ui.out.thumbs.iter().map(|t| t.0).collect();
+            })
+        })
+        .unwrap();
+        assert_eq!(shown, [1, 2]);
     }
 
     #[test]
