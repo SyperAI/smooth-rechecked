@@ -89,6 +89,20 @@ pub struct Player {
     pub can_next: bool,
 }
 
+/// The app to show: the one that started playing last. Windows' own "current" session stays on a
+/// paused browser video while something else plays, so it is only the answer before anything did.
+fn follow(followed: Option<String>, before: &[Player], now: &[Player]) -> Option<String> {
+    let was = |app: &str| before.iter().any(|p| p.app == app && p.playing);
+    if let Some(p) = now.iter().find(|p| p.playing && !was(&p.app)) {
+        return Some(p.app.clone());
+    }
+    match followed {
+        // It still plays, or it did not just stop: picked by hand, or the last one heard.
+        Some(f) if now.iter().any(|p| p.app == f && (p.playing || !was(&f))) => Some(f),
+        f => now.iter().find(|p| p.playing).map(|p| p.app.clone()).or(f),
+    }
+}
+
 struct Transport {
     key: u64,
     app: String,
@@ -239,7 +253,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             Ok(())
         }));
         let mut watch: Option<Watch> = None;
-        let mut picked: Option<String> = None;
+        let mut followed: Option<String> = None;
         let mut song = (String::new(), String::new(), None);
         let mut last: Option<Track> = None;
         let mut cmd = Cmd::Sessions;
@@ -267,6 +281,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             if matches!(cmd, Cmd::Sessions | Cmd::Players) {
                 let next: Vec<_> = transports.iter().filter_map(|p| p.state().ok()).collect();
                 if players != next {
+                    followed = follow(followed, &players, &next);
                     players = next;
                     post_players(players.clone());
                 }
@@ -274,10 +289,10 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             let name = |s: &Session| s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
             if cmd == Cmd::Other && all.len() > 1 {
                 let at = watch.as_ref().and_then(|w| all.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
-                picked = Some(name(&all[(at + 1) % all.len()]));
+                followed = Some(name(&all[(at + 1) % all.len()]));
             }
-            if matches!(cmd, Cmd::Sessions | Cmd::Other) || watch.is_none() {
-                let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
+            if matches!(cmd, Cmd::Sessions | Cmd::Players | Cmd::Other) || watch.is_none() {
+                let chosen = followed.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
                 let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
                 if !same {
                     watch = chosen.and_then(|c| Watch::new(c, &own).ok());
@@ -327,4 +342,29 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn follows_what_played_last() {
+        let state =
+            |video: bool, music: bool| [("video", video), ("music", music)].map(|(app, playing)| Player { key: 0, app: app.into(), playing, can_play_pause: true, can_prev: false, can_next: false });
+        let step = |f: Option<&str>, a: (bool, bool), b: (bool, bool)| follow(f.map(String::from), &state(a.0, a.1), &state(b.0, b.1));
+        let (video, music) = (Some("video".to_string()), Some("music".to_string()));
+        // Nothing was heard yet: Windows decides.
+        assert_eq!(step(None, (false, false), (false, false)), None);
+        assert_eq!(step(Some("video"), (false, false), (false, true)), music);
+        // Paused, it is still the last one heard.
+        assert_eq!(step(Some("music"), (false, true), (false, false)), music);
+        // The newer one wins, and when it stops the one still playing comes back.
+        assert_eq!(step(Some("music"), (false, true), (true, true)), video);
+        assert_eq!(step(Some("video"), (true, true), (false, true)), music);
+        // A paused app picked by hand stays until something starts.
+        assert_eq!(step(Some("video"), (false, true), (false, true)), video);
+        // A closed app gives way to the one that plays.
+        assert_eq!(step(Some("gone"), (false, true), (false, true)), music);
+    }
 }
